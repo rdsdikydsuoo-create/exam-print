@@ -79,6 +79,7 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--tl);outl
 <div class="thumbs" id="thumbs"></div>
 <div class="row"><button class="btn p" id="go">اقرأ الأسئلة من الصور</button><button class="btn s" id="undo" hidden>تراجع</button></div>
 <div id="status"></div>
+<button class="btn s" id="diag" style="margin-top:8px">🔧 فحص المفتاح</button><pre id="diagout" class="hint" style="white-space:pre-wrap;direction:ltr;text-align:left"></pre>
 <div id="keybox" hidden><p class="hint">لتشغيل القراءة خارج Claude، أدخل مفتاح Gemini API:</p><input id="gkey" placeholder="الصق المفتاح هنا" dir="ltr"></div>
 </section>
 
@@ -101,7 +102,7 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--tl);outl
 </section>
 </aside>
 </div>
-<footer class="credit">تصميم وتطوير: <b>م. عبدالرزاق عبدالكريم عبدالرزاق</b> © <span id="yr">٢٠٢٦</span> — جميع الحقوق محفوظة<br><small>إصدار ٣</small></footer>
+<footer class="credit">تصميم وتطوير: <b>م. عبدالرزاق عبدالكريم عبدالرزاق</b> © <span id="yr">٢٠٢٦</span> — جميع الحقوق محفوظة<br><small>إصدار ٤</small></footer>
 
 <script id="papercss" type="text/plain">
 .sheet{background:#fff;color:#000;width:100%;max-width:794px;margin:auto;padding:36px 40px;font:17px/1.9 "Noto Naskh Arabic","Traditional Arabic",serif;direction:rtl}
@@ -246,12 +247,12 @@ async function readPhotos(){
     if(lim&&!lim.images)throw new Error('قراءة الصور غير متاحة هنا');
     const r=await sample(PROMPT,{images:photos.map(p=>p.blob),modelTier:'default'});return parseJSON(r.text);
   }
-  const key=$('#gkey').value.trim();if(!key)throw new Error('أدخل مفتاح Gemini أولاً');
+  const key=($('#gkey').value||CFG.geminiKey||'').trim().replace(/["'“”\s]/g,'');if(!key)throw new Error('أدخل مفتاح Gemini أولاً');
   try{localStorage.setItem('gkey',key)}catch(e){}
   const parts=[{text:PROMPT}];for(const p of photos)parts.push({inline_data:{mime_type:'image/jpeg',data:await toB64(p.blob)}});
   const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(CFG.model||'gemini-flash-latest')+':generateContent',
     {method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json'}})});
-  const j=await res.json();if(!res.ok)throw new Error(`[${res.status} ${j.error?.status||''}] `+(j.error?.message||'خطأ من Gemini'));
+  const j=await res.json();if(!res.ok)throw new Error(`[${res.status} ${j.error?.status||''} ${j.error?.details?.[0]?.reason||''}] `+(j.error?.message||'خطأ من Gemini'));
   return parseJSON(j.candidates[0].content.parts.map(p=>p.text).join(''));
 }
 const st=(t,err)=>{$('#status').textContent=t;$('#status').className=err?'err':''};
@@ -268,6 +269,17 @@ $('#go').onclick=async()=>{
     st(`تمت القراءة: ${ar(S.qs.length)} أسئلة. راجعها قبل التنزيل، خصوصاً الرموز والأرقام.`);
   }catch(e){st(e.code==='not_granted'?'لم يتم السماح بالقراءة':e.code==='rate_limited'?'طلبات كثيرة، انتظر دقيقة وجرب':'تعذرت القراءة: '+(e.message||e),1)}
   $('#go').disabled=false;
+};
+$('#diag').onclick=async()=>{
+  const o=$('#diagout'),k=($('#gkey').value||CFG.geminiKey||'');const kt=k.trim();
+  const line=[`config.js: ${CFG.geminiKey?'loaded':'EMPTY'}`,`length: ${k.length} (trimmed ${kt.length}, expected 53)`,`start: ${kt.slice(0,6)}  end: ...${kt.slice(-4)}`,`spaces/quotes inside: ${/[\s"'“”]/.test(kt)?'YES ⚠️':'no'}`,`model: ${CFG.model||'gemini-flash-latest'}`];
+  o.textContent=line.join('\n')+'\ntesting...';
+  const t=async(u,opt)=>{try{const r=await fetch(u,opt);const j=await r.json().catch(()=>({}));return `${r.status} ${j.error?.status||'OK'} ${j.error?.details?.[0]?.reason||''} ${j.error?.message||''}`.slice(0,220)}catch(e){return 'network error: '+e.message}};
+  const base='https://generativelanguage.googleapis.com/v1beta/models';
+  line.push('list models (header): '+await t(base,{headers:{'x-goog-api-key':kt}}));
+  line.push('list models (?key=): '+await t(base+'?key='+encodeURIComponent(kt)));
+  line.push('generate: '+await t(`${base}/${CFG.model||'gemini-flash-latest'}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':kt},body:JSON.stringify({contents:[{parts:[{text:'ok'}]}]})}));
+  o.textContent=line.join('\n');
 };
 $('#undo').onclick=()=>{if(undoState){S=JSON.parse(undoState);undoState=null;$('#undo').hidden=true;renderMeta();renderQs()}};
 
